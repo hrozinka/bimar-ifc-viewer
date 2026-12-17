@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IFC prohlížečka online — měření, řezy, export — BIMař.cz</title>
+<meta name="description" content="Bezplatná IFC prohlížečka v prohlížeči: 3D model, měření, řezy, vlastnosti, tabulky prvků a export. Model se nikam nenahrává, zůstává ve vašem počítači.">
+<link rel="canonical" href="https://bimar.cz/ifc-viewer/">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="app.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="https://bimar.cz/" title="Zpět na BIMař.cz">BIM<span>ař</span></a>
+  <span class="title">IFC prohlížeč</span>
+  <a class="switch" href="https://bimar.cz/cad-viewer/" id="switch-cad" title="Přepnout na CAD prohlížeč DWG a DXF">📐 CAD prohlížeč</a>
+  <nav class="toolbar" role="toolbar" aria-label="Nástroje">
+  <label class="tool primary" for="file-input" title="Otevřít soubor IFC">📂 Otevřít IFC</label>
+  <input type="file" id="file-input" accept=".ifc" multiple hidden>
+  <label class="tool" for="file-add" title="Přidat další model k otevřeným (třeba architekturu a TZB)">➕ Přidat model</label>
+  <input type="file" id="file-add" accept=".ifc" multiple hidden>
+  <span class="sep"></span>
+  <button class="tool" id="fit" type="button" title="Přiblížit vše (F)">⤢ Vše</button>
+  <select id="view-select" title="Pohled" aria-label="Pohled">
+    <option value="">Pohled…</option><option value="iso">Axonometrie</option><option value="top">Shora</option><option value="front">Zepředu</option>
+    <option value="back">Zezadu</option><option value="left">Zleva</option><option value="right">Zprava</option>
+  </select>
+  <button class="tool" id="projection" type="button" title="Přepnout perspektivu a rovnoběžné promítání">◫ Perspektiva</button>
+  <span class="sep"></span>
+  <button class="tool" data-measure="distance" type="button" title="Měření vzdálenosti">📏 Vzdálenost</button>
+  <button class="tool" data-measure="polyline" type="button" title="Délka lomené čáry">〰 Čára</button>
+  <button class="tool" data-measure="area" type="button" title="Měření plochy">▱ Plocha</button>
+  <button class="tool" data-measure="angle" type="button" title="Měření úhlu">∠ Úhel</button>
+  <span class="sep"></span>
+  <button class="tool" id="hide" type="button" title="Skrýt vybrané (H)">🙈 Skrýt</button>
+  <button class="tool" id="isolate" type="button" title="Izolovat vybrané (I)">🎯 Izolovat</button>
+  <button class="tool" id="show-all" type="button" title="Zobrazit vše (A)">👁 Zobrazit vše</button>
+  <label class="slider" title="Průhlednost modelu">◐ <input type="range" id="xray" min="0" max="100" value="0" aria-label="Průhlednost"></label>
+  <span class="spacer"></span>
+  <button class="tool narrow-only" id="toggle-left" type="button">☰ Strom</button>
+  <button class="tool narrow-only" id="toggle-right" type="button">ℹ Panel</button>
+  </nav>
+  <button class="tool" id="help-open" type="button">? Nápověda</button>
+</header>
+
+<div class="workspace" id="workspace">
+  <aside class="panel left" id="left" aria-label="Struktura modelu">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="active" data-tab="tree" type="button">Struktura</button>
+      <button role="tab" data-tab="classes" type="button">Třídy</button>
+      <button role="tab" data-tab="models" type="button">Modely</button>
+      <button role="tab" data-tab="sort" type="button">Třídění</button>
+    </div>
+    <div class="tab-body" id="tab-tree">
+      <input type="search" id="tree-filter" placeholder="Hledat podle názvu…" aria-label="Hledat v modelu">
+      <div id="tree" class="tree" role="tree"></div>
+    </div>
+    <div class="tab-body" id="tab-models" hidden>
+      <p class="muted small">Další model přidáte tlačítkem ➕ nebo přetažením souboru. Barvou a průhledností odlišíte modely, které leží přes sebe.</p>
+      <div id="model-list"></div>
+    </div>
+    <div class="tab-body" id="tab-sort" hidden>
+      <label class="field">Třídit podle <select id="sort-param"></select></label>
+      <div id="sort-status" class="muted small"></div>
+      <input type="search" id="sort-filter" placeholder="Hledat hodnotu…" aria-label="Hledat hodnotu">
+      <label class="check"><input type="checkbox" id="sort-color"> Obarvit model podle hodnot</label>
+      <div id="sort-summary" class="muted small"></div>
+      <div class="row"><button class="tool small" id="sort-isolate" type="button">Izolovat nalezené</button><button class="tool small" id="sort-show" type="button">Zobrazit vše</button><button class="tool small" id="sort-csv" type="button">Export CSV</button></div>
+      <div id="sort-list"></div>
+    </div>
+    <div class="tab-body" id="tab-classes" hidden>
+      <div class="row"><button class="tool small" id="classes-all" type="button">Vše</button><button class="tool small" id="classes-none" type="button">Nic</button></div>
+      <div id="class-list"></div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div id="viewport"></div>
+    <div id="labels" class="labels"></div>
+    <div id="hint" class="hint" hidden></div>
+    <div id="drop" class="drop">
+      <div class="drop-card">
+        <h1>IFC prohlížečka</h1>
+        <p>Přetáhněte sem soubor <strong>.ifc</strong> nebo jej otevřete tlačítkem.<br>Model se <strong>nikam nenahrává</strong>, zpracuje se přímo ve vašem prohlížeči.</p>
+        <p><label class="tool primary big" for="file-input">📂 Otevřít IFC</label></p>
+        <ul class="features">
+          <li>3D pohled, výběr, skrývání a izolace prvků</li>
+          <li>Měření vzdáleností, ploch a úhlů s přichytáváním</li>
+          <li>Řezy v osách a půdorysný řez podlažím</li>
+          <li>Vlastnosti a množství prvků, tabulka do Excelu</li>
+          <li>Více modelů přes sebe: průhlednost a barva každého zvlášť</li>
+          <li>Hledání kolizí mezi modely (architektura × konstrukce × TZB)</li>
+          <li>Export: snímek PNG, CSV, JSON, OBJ, GLB</li>
+        </ul>
+        <p class="small">IFC2x3, IFC4 a IFC4x3. Čtení zajišťuje web-ifc (MPL-2.0), vykreslení three.js (MIT).</p>
+      </div>
+    </div>
+    <div id="progress" class="progress" hidden>
+      <div class="progress-card"><div id="progress-text">Načítání…</div><div class="bar"><div id="progress-bar"></div></div></div>
+    </div>
+  </main>
+
+  <aside class="panel right" id="right" aria-label="Panel nástrojů">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="active" data-tab="props" type="button">Vlastnosti</button>
+      <button role="tab" data-tab="measure" type="button">Měření</button>
+      <button role="tab" data-tab="section" type="button">Řezy</button>
+      <button role="tab" data-tab="clash" type="button">Kolize</button>
+      <button role="tab" data-tab="export" type="button">Export</button>
+    </div>
+
+    <div class="tab-body" id="tab-props">
+      <div id="props"><p class="muted">Klikněte na prvek v modelu. Více prvků vyberete s klávesou Ctrl nebo Shift.</p></div>
+    </div>
+
+    <div class="tab-body" id="tab-measure" hidden>
+      <p class="muted" id="measure-help">Vyberte měřicí nástroj v horní liště. Body se přichytávají k vrcholům a hranám. Esc nástroj zruší.</p>
+      <div id="measure-list"></div>
+      <div class="row"><button class="tool small" id="measure-clear" type="button">Smazat vše</button><button class="tool small" id="measure-csv" type="button">Export CSV</button></div>
+    </div>
+
+    <div class="tab-body" id="tab-section" hidden>
+      <p class="muted">Řezné roviny v osách modelu. Zůstává strana, na kterou míří šipka; tlačítkem ⇄ ji obrátíte.</p>
+      <div class="section-row" data-axis="x"><label><input type="checkbox"> Osa X</label><input type="range" aria-label="Poloha řezu X"><button type="button" class="tool small flip" title="Obrátit">⇄</button><output></output></div>
+      <div class="section-row" data-axis="z"><label><input type="checkbox"> Osa Y</label><input type="range" aria-label="Poloha řezu Y"><button type="button" class="tool small flip" title="Obrátit">⇄</button><output></output></div>
+      <div class="section-row" data-axis="y"><label><input type="checkbox"> Výška Z</label><input type="range" aria-label="Poloha řezu ve výšce"><button type="button" class="tool small flip" title="Obrátit">⇄</button><output></output></div>
+      <h3>Půdorys podlaží</h3>
+      <div class="row"><select id="storey-select" aria-label="Podlaží"></select><button class="tool small" id="storey-cut" type="button">Řez 1,2 m nad podlažím</button></div>
+      <p class="muted small">Výška podlaží se odhaduje z nejnižších prvků podlaží.</p>
+      <div class="row"><button class="tool small" id="section-clear" type="button">Zrušit všechny řezy</button></div>
+    </div>
+
+    <div class="tab-body" id="tab-clash" hidden>
+      <p class="muted small">Vyberte, co proti čemu porovnat. Modely se porovnávají podle souřadnic.</p>
+      <label class="field">Co hledat (předvolba) <select id="clash-preset"></select></label>
+      <label class="field">Model A <select id="clash-a"></select></label>
+      <details class="model-categories" id="clash-a-classes"><summary>Kategorie A</summary><div class="list"></div></details>
+      <label class="field">Model B <select id="clash-b"></select></label>
+      <details class="model-categories" id="clash-b-classes"><summary>Kategorie B</summary><div class="list"></div></details>
+      <label class="field">Druh kolize <select id="clash-mode"><option value="hard">Jen průniky (tvary se protínají)</option><option value="gap">Průniky a malé mezery (prvky jsou moc blízko)</option></select></label>
+      <label class="field">Nejmenší hloubka průniku (mm) <input type="number" id="clash-tol" value="5" min="0" max="500" step="1"></label>
+      <label class="field" id="clash-gap-field" hidden>Nejmenší požadovaná mezera (mm) <input type="number" id="clash-gap" value="50" min="1" max="2000" step="5"></label>
+      <label class="check"><input type="checkbox" id="clash-related" checked> Vynechat prvky, které k sobě patří (okna a dveře ve stěně, části sestav)</label>
+      <label class="check"><input type="checkbox" id="clash-visible" checked> Jen viditelné prvky</label>
+      <div class="row"><button class="tool primary" id="clash-run" type="button">Najít kolize</button><button class="tool" id="clash-cancel" type="button" hidden>Zrušit</button></div>
+      <div id="clash-summary" class="muted small"></div>
+      <div id="clash-results" hidden>
+        <label class="field">Seskupit <select id="clash-group"><option value="pair">Podle dvojice kategorií</option><option value="level">Podle podlaží</option><option value="element">Podle prvku A</option><option value="none">Bez skupin</option></select></label>
+        <label class="field">Zobrazit <select id="clash-filter"><option value="all">Všechny</option><option value="open">Otevřené (nové a k řešení)</option><option value="Nová">Jen nové</option><option value="K řešení">Jen k řešení</option><option value="Vyřešeno">Jen vyřešené</option><option value="Ignorovat">Jen ignorované</option></select></label>
+        <div class="row"><button class="tool small" id="clash-isolate" type="button">Izolovat prvky</button><button class="tool small" id="clash-clear" type="button">Smazat výsledek</button></div>
+        <h3>Export (to, co je ve filtru)</h3>
+        <label class="check"><input type="checkbox" id="clash-images" checked> S obrázky kolizí (nejvýš 150)</label>
+        <div class="col">
+          <button class="tool" id="clash-bcf" type="button" title="Otevřete v Revitu (doplněk), Navisworks, Solibri, BIMcollab">📦 BCF 2.1 (pro koordinaci)</button>
+          <button class="tool" id="clash-report" type="button">📄 Zpráva HTML (k tisku a mailem)</button>
+          <button class="tool" id="clash-csv" type="button">📊 Tabulka CSV (Excel)</button>
+        </div>
+        <div id="clash-export-status" class="muted small"></div>
+      </div>
+      <div id="clash-list"></div>
+    </div>
+
+    <div class="tab-body" id="tab-export" hidden>
+      <h3>Obrázek a 3D</h3>
+      <div class="col">
+        <button class="tool" id="export-png" type="button">🖼 Snímek obrazovky (PNG)</button>
+        <button class="tool" id="export-obj" type="button">🧊 Viditelné prvky do OBJ</button>
+        <button class="tool" id="export-glb" type="button">🧊 Viditelné prvky do GLB (glTF)</button>
+      </div>
+      <h3>Tabulky</h3>
+      <label class="field">Které prvky
+        <select id="table-scope"><option value="visible">Viditelné</option><option value="selected">Vybrané</option><option value="all">Všechny</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="table-quantities"> Přidat množství z IFC (pomalejší)</label>
+      <div class="col">
+        <button class="tool" id="export-csv" type="button">📊 Tabulka prvků (CSV pro Excel)</button>
+        <button class="tool" id="export-json" type="button">🗂 Vlastnosti vybraných prvků (JSON)</button>
+        <button class="tool" id="export-measure" type="button">📏 Měření (CSV)</button>
+      </div>
+      <p class="muted small">Objem a povrch v tabulce se počítají z tvaru prvku (metry). Jsou orientační, u neuzavřených těles nemusí platit.</p>
+    </div>
+  </aside>
+</div>
+
+<footer class="status" id="status"><span id="status-file">Žádný model</span><span id="status-info"></span><span id="status-warn" class="status-warn"></span><span class="spacer"></span><span id="status-sel"></span></footer>
+
+<dialog id="help-dialog">
+  <h2>Nápověda</h2>
+  <ul>
+    <li><strong>Otáčení</strong> levé tlačítko myši, <strong>posun</strong> pravé tlačítko nebo Shift + levé, <strong>přiblížení</strong> kolečko. Na dotykovém displeji jeden prst otáčí, dva posouvají a přibližují.</li>
+    <li><strong>Výběr</strong> kliknutím; Ctrl nebo Shift přidá či odebere prvek. Dvojklik přiblíží prvek.</li>
+    <li><strong>Klávesy</strong>: F přiblížit vše, H skrýt, I izolovat, A zobrazit vše, Esc zrušit, Enter dokončit měření.</li>
+    <li><strong>Měření</strong>: vyberte nástroj a klikejte na model. Oranžový bod ukazuje přichycení k vrcholu nebo hraně.</li>
+    <li><strong>Více modelů</strong>: tlačítkem ➕ Přidat model nebo přetažením dalšího souboru. Modely stejné stavby se k sobě srovnají podle souřadnic. V záložce Modely nastavíte průhlednost a barvu každého zvlášť.</li>
+    <li><strong>Třídění</strong>: seskupí prvky podle třídy, podlaží, materiálu, typu nebo libovolného parametru a množství; skupiny lze skrýt, vybrat, obarvit a vyexportovat.</li>
+    <li><strong>Kolize</strong>: záložka Kolize najde prvky, které se protínají (nebo leží jeden uvnitř druhého). V jednom modelu hlásí i prvky, které k sobě patří (okno ve zdi); smysl má hlavně srovnání různých profesí.</li>
+    <li><strong>Prostory a otvory</strong> (IfcSpace, IfcOpeningElement) jsou ve výchozím stavu skryté; zapnete je v záložce Třídy.</li>
+    <li>Jednotky jsou metry, hodnoty se zobrazují s desetinnou čárkou.</li>
+  </ul>
+  <p><button class="tool primary" data-close type="button">Zavřít</button></p>
+</dialog>
+
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

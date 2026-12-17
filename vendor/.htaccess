@@ -1,0 +1,6 @@
+# Libraries with a fixed version never change under the same name: long cache.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|wasm)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
+</IfModule>
