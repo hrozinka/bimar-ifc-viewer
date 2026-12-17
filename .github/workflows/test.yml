@@ -6,11 +6,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: npm install --no-save --no-package-lock web-ifc@0.0.81
-      - run: node --test tests/*.test.mjs
+      - name: Run tests
+        shell: bash
+        run: |
+          node --test --test-reporter=spec tests/*.test.mjs 2>&1 | tee test.log && exit 0
+          echo "::error::$(grep -A12 'failing tests' test.log | head -c 1500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit 1
         env:
           WEBIFC_DIR: ${{ github.workspace }}/node_modules/web-ifc
